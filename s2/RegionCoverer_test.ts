@@ -4,9 +4,12 @@ import { RegionCoverer, simpleRegionCovering } from './RegionCoverer'
 import type { CellID } from './cellid'
 import * as cellid from './cellid'
 import { randomCap, randomCellID, randomPoint, randomUniformInt, skewedInt } from './testing'
+import { Cap } from './Cap'
 import { Cell } from './Cell'
 import type { Region } from './Region'
 import { CellUnion } from './CellUnion'
+import { LatLng } from './LatLng'
+import { Point } from './Point'
 import { MAX_LEVEL } from './cellid_constants'
 import { AvgAreaMetric } from './Metric_constants'
 
@@ -137,6 +140,47 @@ describe('s2.RegionCoverer', () => {
     for (let i = 0; i < 3; i++) {
       equal(cellid.level(interior[i]), LEVEL + 1)
     }
+  })
+
+  test('interiorCovering candidate priority', () => {
+    const cap = Cap.fromCenterAngle(Point.fromLatLng(LatLng.fromDegrees(40.7128, -74.006)), (1 * Math.PI) / 180)
+    const rc = new RegionCoverer()
+    const interior = rc.interiorCovering(cap)
+
+    deepEqual(
+      [...interior].map((c) => cellid.toToken(c)),
+      ['89c17', '89c19', '89c24', '89c2c', '89c3c', '89e81', '89e9d', '89e9f']
+    )
+    equal((interior.exactArea() / cap.area()).toFixed(4), '0.4896')
+    checkCovering(rc, cap, interior, true)
+  })
+
+  test('addCandidate priority with terminal children', () => {
+    const parentID = cellid.fromToken('89c2') // level 7
+    const [child0, child1, child2, child3] = cellid.children(parentID)
+    const [partialGrandchild] = cellid.children(child3)
+    // Region fully contains 3 children (numTerminals = 3) and partially intersects the 4th (numChildren = 4).
+    const region = new CellUnion(child0, child1, child2, partialGrandchild)
+
+    const coverer = new RegionCoverer().coverer()
+    coverer.interiorCovering = true
+    coverer.region = region
+    coverer.addCandidate(coverer.newCandidate(Cell.fromCellID(parentID)))
+
+    equal(coverer.pq.length, 1)
+    const level = cellid.level(parentID)
+    const maxChildrenShift = 2 * coverer.levelMod
+    const expectedPriority = -((((level << maxChildrenShift) + 4) << maxChildrenShift) + 3)
+    equal(coverer.pq[0].priority, expectedPriority)
+
+    // A smaller cell (level + 1) with no terminal children must have lower priority (more negative) than parentID.
+    const smallerCoverer = new RegionCoverer().coverer()
+    smallerCoverer.interiorCovering = true
+    smallerCoverer.region = new CellUnion(partialGrandchild)
+    smallerCoverer.addCandidate(smallerCoverer.newCandidate(Cell.fromCellID(child3)))
+
+    equal(smallerCoverer.pq.length, 1)
+    ok(coverer.pq[0].priority > smallerCoverer.pq[0].priority)
   })
 
   test('simpleRegionCovering', () => {
