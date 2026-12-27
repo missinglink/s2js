@@ -309,7 +309,7 @@ export class Coverer {
       // of the same size, we prefer the cells with the fewest children.
       // Finally, among cells with equal numbers of children we prefer those
       // with the smallest number of children that cannot be refined further.
-      cand.priority = -(((level << maxChildrenShift) + cand.numChildren) << (maxChildrenShift + numTerminals))
+      cand.priority = -((((level << maxChildrenShift) + cand.numChildren) << maxChildrenShift) + numTerminals)
       this.pq.push(cand)
     }
   }
